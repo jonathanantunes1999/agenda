@@ -14,6 +14,9 @@ const CONFIG = {
     agenda:  { label: "Agenda semanal", price: 29.9, includes: ["mensal", "semanal", "notas"] },
     diaria:  { label: "Agenda diária",  price: 40,   includes: ["mensal", "diario", "notas"] },
     recarga: { label: "Só recarga (folhas, sem pasta)", price: 24.9, includes: ["mensal", "semanal", "notas"] },
+    // Agenda bullet para colorir (capa e folhas a preto e branco). Só aparece no site quando tiver preço:
+    // basta trocar `price: null` pelo valor (e confirmar "includes").
+    bullet:  { label: "Agenda bullet para colorir", short: "Bullet para colorir", price: null, colorable: true, includes: ["mensal", "semanal", "notas"] },
   },
   cover: { engravePrice: 3 },
   months: [
@@ -115,7 +118,7 @@ function sanitize(p) {
   if (!p || typeof p !== "object") return d;
   const ids = (list, arr) => (Array.isArray(arr) ? list.filter((x) => arr.includes(x.id)).map((x) => x.id) : []);
   return {
-    mode: CONFIG.types[p.mode] ? p.mode : d.mode,
+    mode: typeAvailable(p.mode) ? p.mode : d.mode,
     color: byId(CONFIG.colors, p.color) ? p.color : d.color,
     name: typeof p.name === "string" ? p.name.slice(0, CONFIG.nameMax) : "",
     year: CONFIG.years.includes(p.year) ? p.year : d.year,
@@ -133,8 +136,13 @@ function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* sem storage: segue sem guardar */ }
 }
 
+function typeAvailable(id) {
+  return Boolean(CONFIG.types[id]) && CONFIG.types[id].price != null;
+}
 const isRefill = (s) => s.mode === "recarga";
 const typeOf = (s) => CONFIG.types[s.mode];
+/** Agenda para colorir: a capa é a preto e branco, por isso não há cor da capa nem desenho à mão na capa. */
+const isColorable = (s) => Boolean(typeOf(s).colorable);
 /** Todos os módulos do pedido: os que o tipo de agenda já inclui + os extras escolhidos. */
 const modulesOf = (s) => CONFIG.modules.filter((m) => typeOf(s).includes.includes(m.id) || s.modules.includes(m.id)).map((m) => m.id);
 
@@ -144,7 +152,7 @@ const modulesOf = (s) => CONFIG.modules.filter((m) => typeOf(s).includes.include
  */
 function quote(s) {
   const type = typeOf(s);
-  const lines = [{ label: isRefill(s) ? type.label : `${type.label} · ${byId(CONFIG.colors, s.color).label}`, price: type.price }];
+  const lines = [{ label: isRefill(s) || isColorable(s) ? type.label : `${type.label} · ${byId(CONFIG.colors, s.color).label}`, price: type.price }];
   if (!isRefill(s) && s.name.trim()) lines.push({ label: `Nome gravado: ${s.name.trim()}`, price: CONFIG.cover.engravePrice });
   CONFIG.modules.filter((m) => modulesOf(s).includes(m.id)).forEach((m) => lines.push({ label: m.label, price: m.extra ? m.price : 0 }));
   CONFIG.finishes
@@ -156,7 +164,7 @@ function quote(s) {
 
 /* Desenhos: só contam se o sítio onde se aplicam existir (capa fora da recarga; topo só com o módulo escolhido). */
 const drawingOf = (s, id) => (s.drawings && s.drawings[id]) || null;
-const drawingAvailable = (s, d) => (d.needs === "cover" ? !isRefill(s) : modulesOf(s).includes(d.needs));
+const drawingAvailable = (s, d) => (d.needs === "cover" ? !isRefill(s) && !isColorable(s) : modulesOf(s).includes(d.needs));
 const activeDrawings = (s) => CONFIG.drawings.filter((d) => drawingAvailable(s, d) && drawingOf(s, d.id));
 
 function period(s) {
@@ -244,19 +252,21 @@ function createAgenda(host) {
   return {
     update(s) {
       const refill = isRefill(s);
+      const colorable = isColorable(s);
       const c = byId(CONFIG.colors, s.color);
-      const cover = c.hex;
+      const cover = colorable ? "#FFFFFF" : c.hex;
       const dark = isDark(cover);
       const vars = {
         "--cover": cover,
         "--spine": c.spine || (dark ? mix(cover, [255, 255, 255], 0.1) : mix(cover, [0, 0, 0], 0.2)),
         "--band": dark ? "#EADFC7" : mix(cover, [0, 0, 0], 0.4),
-        "--on-cover": c.text || onColor(cover),
+        "--on-cover": colorable ? "#2F4A3C" : c.text || onColor(cover),
       };
       Object.entries(vars).forEach(([k, v]) => svg.style.setProperty(k, v));
       svg.classList.toggle("is-refill", refill);
-      $(".flowers", svg).classList.toggle("on", c.pattern === "flowers");
-      $(".tiles", svg).classList.toggle("on", c.pattern === "azulejo");
+      svg.classList.toggle("is-color", colorable);
+      $(".flowers", svg).classList.toggle("on", colorable || c.pattern === "flowers");
+      $(".tiles", svg).classList.toggle("on", !colorable && c.pattern === "azulejo");
       $(".plaque text", svg).textContent = s.year;
       const art = drawingOf(s, "capa");
       artEl.innerHTML = art ? strokesToSVG(art.strokes, 250, 446) : "";
@@ -299,7 +309,7 @@ function buildOrderText(s, c, links = {}) {
     `PEDIDO BICA A BICA · ${new Date().toLocaleString("pt-PT")}`,
     "=".repeat(48),
     `TIPO:   ${typeOf(s).label}${refill ? " (A5, 6 argolas)" : " (pasta A5 transparente, 6 argolas)"}`,
-    ...(refill ? [] : [`CAPA:   ${color.label} (${color.hex})`, `NOME:   ${s.name.trim() || "(sem gravação)"}`]),
+    ...(refill ? [] : [isColorable(s) ? "CAPA:   Para colorir (ilustração a preto e branco)" : `CAPA:   ${color.label} (${color.hex})`, `NOME:   ${s.name.trim() || "(sem gravação)"}`]),
     `INÍCIO: ${CONFIG.months[s.start][1]} de ${s.year} (12 meses: ${period(s)})`,
     "",
     "ITENS",
@@ -596,8 +606,16 @@ function render() {
   const q = quote(state);
   const color = byId(CONFIG.colors, state.color);
 
-  $$(".mode__btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
+  const colorable = isColorable(state);
+  const shown = $$(".mode__btn").filter((b) => typeAvailable(b.dataset.mode));
+  $$(".mode__btn").forEach((b) => {
+    b.hidden = !shown.includes(b);
+    b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode));
+  });
+  $(".mode").classList.toggle("mode--4", shown.length > 3);
   $("#step-cover").hidden = refill;
+  $("#colors").hidden = colorable;
+  $("#color-note").hidden = !colorable;
   $$('input[name="color"]').forEach((i) => (i.checked = i.value === state.color));
   $$('input[name="year"]').forEach((i) => (i.checked = Number(i.value) === state.year));
   $$('input[name="start"]').forEach((i) => (i.checked = Number(i.value) === state.start));
@@ -612,7 +630,7 @@ function render() {
   renderIncluded();
   renderDraws();
   previewAgenda.update(state);
-  $("#preview-spec").textContent = `${refill ? "Recarga" : color.label} · A5 · 6 argolas`;
+  $("#preview-spec").textContent = `${refill ? "Recarga" : colorable ? "Para colorir" : color.label} · A5 · 6 argolas`;
   $("#preview-period").textContent = `12 meses · ${period(state)}`;
   const linesHTML = q.lines.map((l) => `<li><span>${esc(l.label)}</span><span>${priceText(l.price)}</span></li>`).join("");
   $("#summary-lines").innerHTML = linesHTML;

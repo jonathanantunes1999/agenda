@@ -136,6 +136,7 @@
           <div class="mode mode--3" role="group" aria-label="Tipo de pedido">
             <button type="button" class="mode__btn" data-mode="agenda" aria-pressed="true">Agenda semanal</button>
             <button type="button" class="mode__btn" data-mode="diaria" aria-pressed="false">Agenda diária</button>
+            <button type="button" class="mode__btn" data-mode="bullet" aria-pressed="false" hidden>Bullet para colorir</button>
             <button type="button" class="mode__btn" data-mode="recarga" aria-pressed="false">Só recarga</button>
           </div>
 
@@ -143,6 +144,7 @@
             <section class="step" id="step-cover" aria-labelledby="h-cover">
               <h3 id="h-cover">Capa</h3>
               <div class="swatches" id="colors" role="radiogroup" aria-label="Cor da capa"></div>
+              <p class="help" id="color-note" hidden>A capa e as folhas desta agenda são a preto e branco, para colorires como quiseres.</p>
               <div class="field">
                 <label for="engrave">Nome na capa <span class="hint">opcional · máx. 18 caracteres · +<span data-price="engrave">3,00 €</span></span></label>
                 <input id="engrave" type="text" maxlength="18" autocomplete="off" placeholder="Ex.: Marta">
